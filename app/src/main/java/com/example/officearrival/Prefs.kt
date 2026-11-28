@@ -39,5 +39,10 @@ class Prefs(context: Context) {
         get() = sp.getString("lastSentDate", "") ?: ""
         set(v) = sp.edit().putString("lastSentDate", v).apply()
 
+    /** Display time (e.g. "11:32 AM") of the last real arrival SMS. */
+    var lastSentTime: String
+        get() = sp.getString("lastSentTime", "") ?: ""
+        set(v) = sp.edit().putString("lastSentTime", v).apply()
+
     val isConfigured: Boolean get() = phone.isNotBlank() && locationSet
 }

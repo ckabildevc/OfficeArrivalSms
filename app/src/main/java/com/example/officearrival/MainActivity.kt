@@ -13,24 +13,78 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.officearrival.ui.AppCard
+import com.example.officearrival.ui.AppTheme
+import com.example.officearrival.ui.ArmButton
+import com.example.officearrival.ui.Confetti
+import com.example.officearrival.ui.GradientBackground
+import com.example.officearrival.ui.RadarHero
+import com.example.officearrival.ui.SmsBubble
+import com.example.officearrival.ui.Staggered
+import com.example.officearrival.ui.StepRow
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import kotlinx.coroutines.delay
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
+    // Bumped on every resume so the checklist re-reads permissions after returning from system settings.
+    private var resumeTick by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { Screen() } }
+        enableEdgeToEdge()
+        setContent { AppTheme { Screen(resumeTick) } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeTick++
     }
 }
 
@@ -39,106 +93,218 @@ private fun Context.has(p: String) =
 
 @SuppressLint("MissingPermission")
 @Composable
-private fun Screen() {
+private fun Screen(resumeTick: Int) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
 
     var phone by remember { mutableStateOf(prefs.phone) }
-    var radius by remember { mutableStateOf(prefs.radiusMeters.toInt().toString()) }
+    var radius by remember { mutableStateOf(prefs.radiusMeters.coerceIn(50f, 1000f)) }
     var template by remember { mutableStateOf(prefs.template) }
     var locationSet by remember { mutableStateOf(prefs.locationSet) }
     var locationText by remember {
-        mutableStateOf(if (prefs.locationSet) "Office: %.5f, %.5f".format(prefs.lat, prefs.lng) else "Office location not set")
+        mutableStateOf(if (prefs.locationSet) "%.5f, %.5f".format(prefs.lat, prefs.lng) else "Not set yet")
     }
     var enabled by remember { mutableStateOf(prefs.enabled) }
     var status by remember { mutableStateOf("") }
+    var confetti by remember { mutableIntStateOf(0) }
+    var localTick by remember { mutableIntStateOf(0) }
 
-    fun saveFields() {
+    // Auto-save fields as they change.
+    LaunchedEffect(phone, radius, template) {
         prefs.phone = phone
-        prefs.radiusMeters = radius.toFloatOrNull()?.coerceIn(50f, 1000f) ?: 150f
+        prefs.radiusMeters = radius
         prefs.template = template
     }
+    // Auto-hide the status pill.
+    LaunchedEffect(status) {
+        if (status.isNotEmpty()) { delay(3500); status = "" }
+    }
+
+    // Recompute checklist state whenever the app resumes or something changes.
+    val key = resumeTick + localTick
+    val permsDone = remember(key) {
+        ctx.has(Manifest.permission.SEND_SMS) && ctx.has(Manifest.permission.ACCESS_FINE_LOCATION) &&
+            (Build.VERSION.SDK_INT < 33 || ctx.has(Manifest.permission.POST_NOTIFICATIONS))
+    }
+    val bgDone = remember(key) {
+        Build.VERSION.SDK_INT < 29 || ctx.has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    }
+    val batteryDone = remember(key) {
+        ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+    }
+    val stepsDone = listOf(permsDone, bgDone, locationSet, batteryDone).count { it }
+    val progress by animateFloatAsState(stepsDone / 4f, label = "progress")
+
+    val sentToday = remember(key) { prefs.lastSentDate == LocalDate.now().toString() }
+    LaunchedEffect(sentToday) { if (sentToday) confetti++ }
 
     val bgLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        status = if (it) "Background location granted." else
-            "Background location denied. In Settings > Permissions > Location choose 'Allow all the time'."
+        localTick++
+        status = if (it) "Background location granted 🎉"
+        else "Choose 'Allow all the time' in the location permission settings."
     }
-    val basics = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r[Manifest.permission.ACCESS_FINE_LOCATION] == true && Build.VERSION.SDK_INT >= 29) {
-            bgLocation.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        } else status = "Granted: " + r.filterValues { it }.keys.joinToString { it.substringAfterLast('.') }
+    val basics = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        localTick++
+        status = "Permissions updated"
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).statusBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Office Arrival SMS", style = MaterialTheme.typography.headlineSmall)
-        Text("Sends one SMS when you reach the office between 11:00 and 12:00 on Mon-Fri.")
+    fun grabLocation() {
+        if (!ctx.has(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            status = "Grant permissions first."
+            return
+        }
+        status = "Finding you..."
+        LocationServices.getFusedLocationProviderClient(ctx)
+            .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+            .addOnSuccessListener { loc ->
+                if (loc == null) status = "Couldn't get location. Try outdoors."
+                else {
+                    prefs.lat = loc.latitude; prefs.lng = loc.longitude; prefs.locationSet = true
+                    locationSet = true
+                    locationText = "%.5f, %.5f".format(loc.latitude, loc.longitude)
+                    status = "Office pinned 📍"
+                }
+            }
+            .addOnFailureListener { status = "Location failed: ${it.message}" }
+    }
 
-        OutlinedTextField(phone, { phone = it }, label = { Text("Wife's mobile number (with country code)") },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(template, { template = it }, label = { Text("Message ({time} = arrival time)") },
-            modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(radius, { radius = it.filter(Char::isDigit) }, label = { Text("Radius in metres (50-1000)") },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
+    Box(Modifier.fillMaxSize()) {
+        GradientBackground {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .statusBarsPadding().navigationBarsPadding().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Staggered(0) { RadarHero(armed = enabled) }
 
-        Text(locationText)
-        Button(onClick = {
-            if (!ctx.has(Manifest.permission.ACCESS_FINE_LOCATION)) {
-                status = "Grant permissions first."
-            } else {
-                status = "Getting location..."
-                LocationServices.getFusedLocationProviderClient(ctx)
-                    .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
-                    .addOnSuccessListener { loc ->
-                        if (loc == null) status = "Could not get location. Try outdoors."
-                        else {
-                            prefs.lat = loc.latitude; prefs.lng = loc.longitude; prefs.locationSet = true
-                            locationSet = true
-                            locationText = "Office: %.5f, %.5f".format(loc.latitude, loc.longitude)
-                            status = "Office location saved."
+                Staggered(1) {
+                    AppCard {
+                        Text("Today", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (sentToday) "Sent at ${prefs.lastSentTime} ✓" else "Waiting for you at the office",
+                            fontSize = 20.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Window 11:00 - 12:00 · Mon-Fri · one message per day",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Staggered(2) {
+                    AppCard {
+                        Text("Setup  ($stepsDone/4)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.secondary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        if (stepsDone == 4) {
+                            Text("All set! You're ready to arm 🎉", fontWeight = FontWeight.SemiBold)
+                        } else {
+                            StepRow("🔐", "Permissions", "SMS, location, notifications", permsDone) {
+                                val perms = mutableListOf(Manifest.permission.SEND_SMS, Manifest.permission.ACCESS_FINE_LOCATION)
+                                if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
+                                basics.launch(perms.toTypedArray())
+                            }
+                            StepRow("🌍", "Location: all the time", "Needed to notice you arriving", bgDone) {
+                                if (!ctx.has(Manifest.permission.ACCESS_FINE_LOCATION)) status = "Grant permissions first."
+                                else bgLocation.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                            }
+                            StepRow("📍", "Office location", "Stand at the office, then tap", locationSet) { grabLocation() }
+                            StepRow("🔋", "Battery", "Don't let the phone kill the app", batteryDone) {
+                                ctx.startActivity(
+                                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
+                                )
+                            }
                         }
                     }
-                    .addOnFailureListener { status = "Location failed: ${it.message}" }
-            }
-        }) { Text("Use my current location as office") }
-
-        Button(onClick = {
-            val perms = mutableListOf(Manifest.permission.SEND_SMS, Manifest.permission.ACCESS_FINE_LOCATION)
-            if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
-            basics.launch(perms.toTypedArray())
-        }) { Text("1. Grant permissions") }
-
-        OutlinedButton(onClick = {
-            val pm = ctx.getSystemService(PowerManager::class.java)
-            if (!pm.isIgnoringBatteryOptimizations(ctx.packageName)) {
-                ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:${ctx.packageName}")))
-            } else status = "Battery optimization already disabled."
-        }) { Text("2. Disable battery optimization") }
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Switch(checked = enabled, onCheckedChange = { on ->
-                saveFields()
-                if (on && !prefs.isConfigured) {
-                    status = "Enter the phone number and set the office location first."
-                } else {
-                    enabled = on; prefs.enabled = on
-                    if (on) { Scheduler.setupAll(ctx); status = "Enabled." }
-                    else { GeofenceManager.unregister(ctx); Scheduler.cancelDaily(ctx); status = "Disabled." }
                 }
-            })
-            Text(if (enabled) "Automation ON" else "Automation OFF")
+
+                Staggered(3) {
+                    AppCard {
+                        Text("Who to tell", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        OutlinedTextField(
+                            phone, { phone = it }, label = { Text("Mobile number (with country code)") },
+                            singleLine = true, shape = RoundedCornerShape(16.dp),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Office radius: ${radius.toInt()} m", fontWeight = FontWeight.SemiBold)
+                        Slider(value = radius, onValueChange = { radius = it }, valueRange = 50f..1000f)
+                        Text(
+                            "Office pin: $locationText", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(onClick = { grabLocation() }, shape = RoundedCornerShape(16.dp)) {
+                            Text("📍 Re-pin office to my location")
+                        }
+                    }
+                }
+
+                Staggered(4) {
+                    AppCard {
+                        Text("Message", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        OutlinedTextField(
+                            template, { template = it }, label = { Text("Text ({time} = arrival time)") },
+                            shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
+                        )
+                        SmsBubble(
+                            template.replace("{time}", LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a")))
+                        )
+                    }
+                }
+
+                Staggered(5) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ArmButton(armed = enabled) {
+                            if (!enabled && !(phone.isNotBlank() && locationSet)) {
+                                status = "Add the number and pin the office first."
+                            } else {
+                                prefs.phone = phone; prefs.radiusMeters = radius; prefs.template = template
+                                enabled = !enabled
+                                prefs.enabled = enabled
+                                if (enabled) { Scheduler.setupAll(ctx); status = "Armed. Have a great day! 🚀"; confetti++ }
+                                else { GeofenceManager.unregister(ctx); Scheduler.cancelDaily(ctx); status = "Automation off" }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                prefs.phone = phone; prefs.template = template
+                                when {
+                                    !ctx.has(Manifest.permission.SEND_SMS) -> status = "Grant SMS permission first."
+                                    phone.isBlank() -> status = "Enter a number first."
+                                    SmsSender.sendArrival(ctx, isTest = true) -> { status = "Test SMS sent ✅"; confetti++ }
+                                    else -> status = "Test SMS failed."
+                                }
+                            },
+                            shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()
+                        ) { Text("Send a test SMS") }
+                    }
+                }
+            }
         }
 
-        OutlinedButton(onClick = {
-            saveFields()
-            status = if (!ctx.has(Manifest.permission.SEND_SMS)) "Grant SMS permission first."
-            else if (prefs.phone.isBlank()) "Enter a phone number first."
-            else if (SmsSender.sendArrival(ctx)) "Test SMS sent." else "Test SMS failed."
-        }) { Text("Send test SMS now") }
+        Confetti(trigger = confetti)
 
-        if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.primary)
+        // Floating status pill.
+        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(24.dp), contentAlignment = Alignment.BottomCenter) {
+            AnimatedVisibility(
+                visible = status.isNotEmpty(),
+                enter = fadeIn() + slideInVertically { it },
+                exit = fadeOut() + slideOutVertically { it }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = 8.dp
+                ) {
+                    Text(
+                        status, color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).animateContentSize()
+                    )
+                }
+            }
+        }
     }
 }

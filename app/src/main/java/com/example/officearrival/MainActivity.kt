@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,6 +62,7 @@ import com.example.officearrival.ui.AppTheme
 import com.example.officearrival.ui.ArmButton
 import com.example.officearrival.ui.Confetti
 import com.example.officearrival.ui.GradientBackground
+import com.example.officearrival.ui.MapPicker
 import com.example.officearrival.ui.RadarHero
 import com.example.officearrival.ui.SmsBubble
 import com.example.officearrival.ui.Staggered
@@ -108,6 +110,7 @@ private fun Screen(resumeTick: Int) {
     var status by remember { mutableStateOf("") }
     var confetti by remember { mutableIntStateOf(0) }
     var localTick by remember { mutableIntStateOf(0) }
+    var showMap by remember { mutableStateOf(false) }
 
     // Auto-save fields as they change.
     LaunchedEffect(phone, radius, template) {
@@ -212,7 +215,7 @@ private fun Screen(resumeTick: Int) {
                                 if (!ctx.has(Manifest.permission.ACCESS_FINE_LOCATION)) status = "Grant permissions first."
                                 else bgLocation.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                             }
-                            StepRow("📍", "Office location", "Stand at the office, then tap", locationSet) { grabLocation() }
+                            StepRow("📍", "Office location", "Pick it on the map", locationSet) { showMap = true }
                             StepRow("🔋", "Battery", "Don't let the phone kill the app", batteryDone) {
                                 ctx.startActivity(
                                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
@@ -237,8 +240,11 @@ private fun Screen(resumeTick: Int) {
                             "Office pin: $locationText", fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Button(onClick = { showMap = true }, shape = RoundedCornerShape(16.dp)) {
+                            Text("🗺️ Pick office on map")
+                        }
                         OutlinedButton(onClick = { grabLocation() }, shape = RoundedCornerShape(16.dp)) {
-                            Text("📍 Re-pin office to my location")
+                            Text("📍 Use my current location")
                         }
                     }
                 }
@@ -284,6 +290,23 @@ private fun Screen(resumeTick: Int) {
                     }
                 }
             }
+        }
+
+        if (showMap) {
+            MapPicker(
+                initialLat = prefs.lat, initialLng = prefs.lng, hasInitial = locationSet,
+                radiusMeters = radius,
+                onRadiusChange = { radius = it },
+                onConfirm = { lat, lng ->
+                    prefs.lat = lat; prefs.lng = lng; prefs.locationSet = true
+                    locationSet = true
+                    locationText = "%.5f, %.5f".format(lat, lng)
+                    status = "Office pinned 📍"
+                    showMap = false
+                },
+                onCancel = { showMap = false },
+                onMessage = { status = it }
+            )
         }
 
         Confetti(trigger = confetti)

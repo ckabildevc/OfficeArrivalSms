@@ -25,4 +25,17 @@ class SendPolicyTest {
         assertFalse(SendPolicy.shouldSend(at(23, 11, 30), "2026-11-23"))
         assertTrue(SendPolicy.shouldSend(at(23, 11, 30), "2026-11-22"))
     }
+
+    @Test fun exitSendsAnyTimeOnWeekday() {
+        assertTrue(SendPolicy.shouldSendExit(at(23, 8, 0), ""))
+        assertTrue(SendPolicy.shouldSendExit(at(23, 18, 45), ""))
+    }
+
+    @Test fun exitSkipsWeekend() =
+        assertFalse(SendPolicy.shouldSendExit(at(28, 15, 0), ""))
+
+    @Test fun exitOnlyOncePerDay() {
+        assertFalse(SendPolicy.shouldSendExit(at(23, 18, 0), "2026-11-23"))
+        assertTrue(SendPolicy.shouldSendExit(at(23, 18, 0), "2026-11-22"))
+    }
 }

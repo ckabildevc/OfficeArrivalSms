@@ -44,5 +44,19 @@ class Prefs(context: Context) {
         get() = sp.getString("lastSentTime", "") ?: ""
         set(v) = sp.edit().putString("lastSentTime", v).apply()
 
+    var exitTemplate: String
+        get() = sp.getString("exitTemplate", "Left the office at {time}") ?: ""
+        set(v) = sp.edit().putString("exitTemplate", v).apply()
+
+    /** ISO date (yyyy-MM-dd) of the last day an exit SMS was sent, or "". */
+    var lastExitSentDate: String
+        get() = sp.getString("lastExitSentDate", "") ?: ""
+        set(v) = sp.edit().putString("lastExitSentDate", v).apply()
+
+    /** Display time (e.g. "6:05 PM") of the last real exit SMS. */
+    var lastExitSentTime: String
+        get() = sp.getString("lastExitSentTime", "") ?: ""
+        set(v) = sp.edit().putString("lastExitSentTime", v).apply()
+
     val isConfigured: Boolean get() = phone.isNotBlank() && locationSet
 }

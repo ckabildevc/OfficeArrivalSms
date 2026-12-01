@@ -35,6 +35,10 @@ object Notifier {
 
     fun failed(c: Context, why: String) = post(c, 2, base(c, "Arrival SMS failed", why))
 
+    fun sentExit(c: Context, to: String) = post(c, 4, base(c, "Exit SMS sent", "Sent to $to"))
+
+    fun failedExit(c: Context, why: String) = post(c, 5, base(c, "Exit SMS failed", why))
+
     fun fallback(c: Context) {
         val pi = PendingIntent.getBroadcast(
             c, 0, Intent(c, ManualSendReceiver::class.java),

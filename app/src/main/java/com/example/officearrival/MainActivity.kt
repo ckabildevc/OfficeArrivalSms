@@ -62,6 +62,7 @@ import com.example.officearrival.ui.AppTheme
 import com.example.officearrival.ui.ArmButton
 import com.example.officearrival.ui.Confetti
 import com.example.officearrival.ui.GradientBackground
+import com.example.officearrival.ui.HistoryScreen
 import com.example.officearrival.ui.MapPicker
 import com.example.officearrival.ui.RadarHero
 import com.example.officearrival.ui.SmsBubble
@@ -102,6 +103,7 @@ private fun Screen(resumeTick: Int) {
     var phone by remember { mutableStateOf(prefs.phone) }
     var radius by remember { mutableStateOf(prefs.radiusMeters.coerceIn(50f, 1000f)) }
     var template by remember { mutableStateOf(prefs.template) }
+    var exitTemplate by remember { mutableStateOf(prefs.exitTemplate) }
     var locationSet by remember { mutableStateOf(prefs.locationSet) }
     var locationText by remember {
         mutableStateOf(if (prefs.locationSet) "%.5f, %.5f".format(prefs.lat, prefs.lng) else "Not set yet")
@@ -111,12 +113,14 @@ private fun Screen(resumeTick: Int) {
     var confetti by remember { mutableIntStateOf(0) }
     var localTick by remember { mutableIntStateOf(0) }
     var showMap by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
 
     // Auto-save fields as they change.
-    LaunchedEffect(phone, radius, template) {
+    LaunchedEffect(phone, radius, template, exitTemplate) {
         prefs.phone = phone
         prefs.radiusMeters = radius
         prefs.template = template
+        prefs.exitTemplate = exitTemplate
     }
     // Auto-hide the status pill.
     LaunchedEffect(status) {
@@ -139,6 +143,7 @@ private fun Screen(resumeTick: Int) {
     val progress by animateFloatAsState(stepsDone / 4f, label = "progress")
 
     val sentToday = remember(key) { prefs.lastSentDate == LocalDate.now().toString() }
+    val exitSentToday = remember(key) { prefs.lastExitSentDate == LocalDate.now().toString() }
     LaunchedEffect(sentToday) { if (sentToday) confetti++ }
 
     val bgLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -188,7 +193,15 @@ private fun Screen(resumeTick: Int) {
                             fontSize = 20.sp, fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Window 11:00 - 12:00 · Mon-Fri · one message per day",
+                            "Arrival window 11:00 - 12:00 · Mon-Fri · one message per day",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            if (exitSentToday) "Left at ${prefs.lastExitSentTime} ✓" else "Not left yet",
+                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Exit: any time · Mon-Fri · one message per day",
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -251,13 +264,20 @@ private fun Screen(resumeTick: Int) {
 
                 Staggered(4) {
                     AppCard {
-                        Text("Message", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Messages", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         OutlinedTextField(
-                            template, { template = it }, label = { Text("Text ({time} = arrival time)") },
+                            template, { template = it }, label = { Text("Arrival text ({time} = arrival time)") },
                             shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
                         )
                         SmsBubble(
                             template.replace("{time}", LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a")))
+                        )
+                        OutlinedTextField(
+                            exitTemplate, { exitTemplate = it }, label = { Text("Exit text ({time} = departure time)") },
+                            shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
+                        )
+                        SmsBubble(
+                            exitTemplate.replace("{time}", LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a")))
                         )
                     }
                 }
@@ -286,7 +306,23 @@ private fun Screen(resumeTick: Int) {
                                 }
                             },
                             shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()
-                        ) { Text("Send a test SMS") }
+                        ) { Text("Send a test arrival SMS") }
+                        OutlinedButton(
+                            onClick = {
+                                prefs.phone = phone; prefs.exitTemplate = exitTemplate
+                                when {
+                                    !ctx.has(Manifest.permission.SEND_SMS) -> status = "Grant SMS permission first."
+                                    phone.isBlank() -> status = "Enter a number first."
+                                    SmsSender.sendExit(ctx, isTest = true) -> { status = "Test SMS sent ✅"; confetti++ }
+                                    else -> status = "Test SMS failed."
+                                }
+                            },
+                            shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()
+                        ) { Text("Send a test exit SMS") }
+                        OutlinedButton(
+                            onClick = { showHistory = true },
+                            shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()
+                        ) { Text("📜 View SMS history") }
                     }
                 }
             }
@@ -307,6 +343,10 @@ private fun Screen(resumeTick: Int) {
                 onCancel = { showMap = false },
                 onMessage = { status = it }
             )
+        }
+
+        if (showHistory) {
+            HistoryScreen(onClose = { showHistory = false })
         }
 
         Confetti(trigger = confetti)

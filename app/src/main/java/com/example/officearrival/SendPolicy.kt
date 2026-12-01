@@ -28,4 +28,8 @@ object SendPolicy {
 
     fun shouldSend(now: LocalDateTime, lastSentDate: String): Boolean =
         isActiveDay(now) && isInWindow(now) && !alreadySentToday(now, lastSentDate)
+
+    /** Exit SMS: once per active (Mon-Fri) day, no time-of-day window. */
+    fun shouldSendExit(now: LocalDateTime, lastExitSentDate: String): Boolean =
+        isActiveDay(now) && !alreadySentToday(now, lastExitSentDate)
 }

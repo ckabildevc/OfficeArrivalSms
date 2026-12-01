@@ -1,6 +1,6 @@
 # Office Arrival SMS
 
-Android app (Kotlin, Compose) that SMSes your wife automatically when you reach the office
+Android app (Kotlin, Compose) that SMSes your office manager automatically when you reach the office
 (geofence + 11:00-12:00 window, Mon-Fri, once per day). Personal use / sideloaded APK.
 
 ## Build
